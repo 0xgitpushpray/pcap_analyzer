@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pcap analyzer</title>
+  <meta name="description" content="Open a pcap or pcapng capture in your browser. Protocol overview, packet list, decoded layers and raw bytes. The file is parsed locally and never uploaded.">
+  <meta name="theme-color" content="#24272b">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/barlow-condensed-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div class="app" id="app" data-state="empty">
+  <aside class="rail" aria-label="Capture">
+    <div class="rail-head">
+      <a class="brand" href="./" aria-label="pcap analyzer, start over">
+        <span class="brand-cable" aria-hidden="true"><i class="k-eth"></i><i class="k-ipv4"></i><i class="k-tcp"></i><i class="k-tls"></i></span>
+        <span class="brand-name">pcap analyzer</span>
+      </a>
+    </div>
+
+    <nav class="rail-nav" aria-label="Views">
+      <button type="button" class="nav-item" data-view="overview" disabled>
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13.5v-4M10 13.5v-9M14.5 13.5v-6"/></svg>
+        <span>Overview</span>
+      </button>
+      <button type="button" class="nav-item" data-view="packets" disabled>
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+        <span>Packets</span>
+        <span class="nav-count" id="nav-count"></span>
+      </button>
+    </nav>
+
+    <div class="rail-file">
+      <button type="button" class="btn btn-rail" id="open-btn">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 15.5v-11h5l1.5 2h6.5v9z"/></svg>
+        Open capture
+      </button>
+      <input type="file" id="file-input" accept=".pcap,.pcapng,.cap,.dmp,.pcap0,application/vnd.tcpdump.pcap" hidden>
+      <dl class="facts" id="facts" hidden></dl>
+    </div>
+
+    <p class="rail-note">
+      <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="1"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>
+      <span>Parsed in this tab. The file is never uploaded.</span>
+    </p>
+  </aside>
+
+  <main class="work" id="work">
+    <!-- Intake: empty, loading and error states -->
+    <section class="intake" id="intake" aria-labelledby="intake-title">
+      <div class="intake-inner">
+        <h1 id="intake-title">Read a packet capture</h1>
+        <p class="lede">Drop a <code>.pcap</code> or <code>.pcapng</code> file anywhere on this page, or choose one. It is decoded right here in your browser and never leaves your machine.</p>
+        <div class="intake-actions">
+          <button type="button" class="btn btn-primary" id="choose-btn">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 15.5v-11h5l1.5 2h6.5v9z"/></svg>
+            Choose a capture
+          </button>
+          <button type="button" class="btn btn-secondary" id="sample-btn">Open the sample capture</button>
+        </div>
+        <p class="hint">The sample is synthetic home-network traffic: DHCP, DNS, HTTP, TLS, ICMP and more.</p>
+
+        <div class="intake-status" id="intake-status" role="status" aria-live="polite" hidden></div>
+
+        <figure class="demo">
+          <div class="demo-run" id="demo-run"></div>
+          <figcaption>Each packet is drawn as its cable run: one segment per protocol layer, sized by the bytes it occupies. Above, a TLS Client Hello.</figcaption>
+        </figure>
+
+        <p class="supported">Decodes Ethernet, Linux cooked capture, loopback, IPv4, IPv6, ARP, ICMP, ICMPv6, TCP, UDP, DNS, mDNS, HTTP, TLS (with SNI), DHCP, NTP and SSDP.</p>
+      </div>
+    </section>
+
+    <!-- Overview -->
+    <section class="view view-overview" id="view-overview" hidden aria-labelledby="ov-title">
+      <header class="view-head">
+        <div>
+          <h1 id="ov-title">Overview</h1>
+          <p class="view-sub" id="ov-file"></p>
+        </div>
+        <dl class="plate" id="ov-plate"></dl>
+      </header>
+
+      <section class="block" aria-labelledby="mix-title">
+        <div class="block-head">
+          <h2 id="mix-title">Protocol mix</h2>
+          <div class="seg-control" role="radiogroup" aria-label="Measure protocol mix by">
+            <button type="button" role="radio" aria-checked="true" data-measure="packets">Packets</button>
+            <button type="button" role="radio" aria-checked="false" data-measure="bytes">Bytes</button>
+          </div>
+        </div>
+        <div class="mix-cable" id="mix-cable"></div>
+        <table class="table mix-table" id="mix-table">
+          <thead><tr><th scope="col">Protocol</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Share</th><th scope="col" class="num">Bytes</th><th scope="col" class="num">Share</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="block-note">Each packet counts once, under its highest decoded protocol. Select a row to list those packets.</p>
+      </section>
+
+      <section class="block" aria-labelledby="time-title">
+        <div class="block-head">
+          <h2 id="time-title">Traffic over time</h2>
+          <div class="seg-control" role="radiogroup" aria-label="Show traffic as">
+            <button type="button" role="radio" aria-checked="true" data-timeview="chart">Chart</button>
+            <button type="button" role="radio" aria-checked="false" data-timeview="table">Table</button>
+          </div>
+        </div>
+        <div class="chart" id="time-chart">
+          <canvas id="time-canvas" aria-label="Packets per interval, stacked by protocol" role="img"></canvas>
+          <div class="tooltip" id="time-tip" hidden></div>
+        </div>
+        <div class="time-table-wrap" id="time-table" hidden></div>
+        <p class="block-note" id="time-note"></p>
+      </section>
+
+      <div class="block-pair">
+        <section class="block" aria-labelledby="talk-title">
+          <div class="block-head"><h2 id="talk-title">Top talkers</h2><span class="block-meta">by bytes sent and received</span></div>
+          <table class="table rank-table" id="talk-table">
+            <thead><tr><th scope="col">Address</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Bytes</th><th scope="col" class="bar-col"><span class="sr-only">Share</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </section>
+        <section class="block" aria-labelledby="port-title">
+          <div class="block-head"><h2 id="port-title">Top ports</h2><span class="block-meta">TCP and UDP, by packets</span></div>
+          <table class="table rank-table" id="port-table">
+            <thead><tr><th scope="col">Port</th><th scope="col" class="num">Packets</th><th scope="col" class="num">Bytes</th><th scope="col" class="bar-col"><span class="sr-only">Share</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </section>
+      </div>
+
+      <section class="block" aria-labelledby="field-title">
+        <div class="block-head">
+          <h2 id="field-title">Every packet</h2>
+          <span class="block-meta" id="field-meta"></span>
+        </div>
+        <div class="chart field" id="field">
+          <canvas id="field-canvas" role="img" aria-label="One cell per packet in capture order, coloured by protocol"></canvas>
+          <div class="tooltip" id="field-tip" hidden></div>
+        </div>
+        <ul class="legend" id="field-legend"></ul>
+      </section>
+    </section>
+
+    <!-- Packets -->
+    <section class="view view-packets" id="view-packets" hidden aria-label="Packets">
+      <div class="toolbar">
+        <form class="filter" id="filter-form" role="search">
+          <label for="filter-input" class="filter-label">Filter</label>
+          <input id="filter-input" type="text" spellcheck="false" autocomplete="off" placeholder="tcp port 443   dns   ip.addr==192.168.1.23   !arp" aria-describedby="filter-msg">
+          <button type="button" class="btn-icon" id="filter-clear" aria-label="Clear filter" hidden>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></svg>
+          </button>
+        </form>
+        <details class="syntax">
+          <summary>Syntax</summary>
+          <div class="syntax-pop">
+            <table>
+              <tr><td><code>tcp</code> <code>dns</code> <code>tls</code></td><td>Protocol anywhere in the packet</td></tr>
+              <tr><td><code>!arp</code> <code>not icmp</code></td><td>Exclude</td></tr>
+              <tr><td><code>ip.addr==10.0.0.5</code></td><td>Either address. Also <code>ip.src</code>, <code>ip.dst</code>, <code>host 10.0.0.5</code></td></tr>
+              <tr><td><code>port 443</code></td><td>Either port. Also <code>tcp.port</code>, <code>udp.port</code></td></tr>
+              <tr><td><code>len&gt;1000</code> <code>ttl&lt;64</code></td><td>Compare numbers</td></tr>
+              <tr><td><code>tcp.flags.syn</code></td><td>TCP flag set: syn, ack, fin, rst, psh, urg</td></tr>
+              <tr><td><code>tls.sni==github.com</code></td><td>Also <code>dns.qry.name</code>, <code>http.host</code></td></tr>
+              <tr><td><code>"example"</code></td><td>Text in info, addresses or names</td></tr>
+              <tr><td><code>dns or icmp</code></td><td>Terms are ANDed unless joined by <code>or</code></td></tr>
+            </table>
+          </div>
+        </details>
+        <p class="filter-msg" id="filter-msg" aria-live="polite"></p>
+      </div>
+
+      <div class="plist" id="plist">
+        <div class="plist-head" role="row" id="plist-head">
+          <button type="button" class="th num" data-sort="no">No.</button>
+          <button type="button" class="th num" data-sort="ts">Time</button>
+          <button type="button" class="th" data-sort="src">Source</button>
+          <button type="button" class="th" data-sort="dst">Destination</button>
+          <button type="button" class="th" data-sort="proto">Protocol</button>
+          <button type="button" class="th num" data-sort="len">Length</button>
+          <span class="th th-static">Info</span>
+          <span class="th th-static">Layers</span>
+        </div>
+        <div class="plist-body" id="plist-body" tabindex="0" role="grid" aria-label="Packet list" aria-multiselectable="false">
+          <div class="plist-spacer" id="plist-spacer"></div>
+        </div>
+        <div class="plist-empty" id="plist-empty" hidden>
+          <p><strong>No packets match.</strong> <span id="plist-empty-msg"></span></p>
+          <button type="button" class="btn btn-secondary" id="plist-empty-clear">Clear the filter</button>
+        </div>
+      </div>
+
+      <section class="run-band" id="run-band" aria-label="Selected packet layers">
+        <div class="run-head">
+          <h2 id="run-title">No packet selected</h2>
+          <p class="run-meta" id="run-meta"></p>
+        </div>
+        <div class="run" id="run"></div>
+      </section>
+
+      <div class="detail" id="detail" data-pane="tree">
+        <div class="detail-switch">
+          <div class="seg-control" role="radiogroup" aria-label="Show for the selected packet">
+            <button type="button" role="radio" aria-checked="true" data-pane="tree">Fields</button>
+            <button type="button" role="radio" aria-checked="false" data-pane="bytes">Bytes</button>
+          </div>
+        </div>
+        <section class="pane tree-pane" aria-labelledby="tree-title">
+          <h2 class="pane-title" id="tree-title">Decoded layers</h2>
+          <div class="tree" id="tree" role="tree" aria-labelledby="tree-title"></div>
+        </section>
+        <section class="pane hex-pane" aria-labelledby="hex-title">
+          <div class="pane-title-row">
+            <h2 class="pane-title" id="hex-title">Bytes</h2>
+            <p class="hex-status" id="hex-status"></p>
+          </div>
+          <div class="hex" id="hex"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <div class="drop-veil" id="drop-veil" aria-hidden="true">
+    <div class="drop-veil-inner">
+      <span class="brand-cable"><i class="k-eth"></i><i class="k-ipv4"></i><i class="k-tcp"></i><i class="k-tls"></i></span>
+      <p>Drop to open the capture</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
